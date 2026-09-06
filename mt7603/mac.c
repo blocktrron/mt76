@@ -1279,8 +1279,13 @@ void mt7603_mac_add_txs(struct mt7603_dev *dev, void *data)
 	pid = le32_get_bits(txs_data[4], MT_TXS4_PID);
 	wcidx = le32_get_bits(txs_data[3], MT_TXS3_WCID);
 
-	if (pid == MT_PACKET_ID_NO_ACK)
+	if (pid == MT_PACKET_ID_NO_ACK) {
+		if (wcidx >= MT7603_WTBL_STA) {
+			/* Reset broadcast check */
+			dev->bcast_check = 0;
+		}
 		return;
+	}
 
 	rcu_read_lock();
 
@@ -1339,6 +1344,9 @@ static void mt7603_pse_reset(struct mt7603_dev *dev)
 
 	/* Reset PSE */
 	mt76_set(dev, MT_MCU_DEBUG_RESET, MT_MCU_DEBUG_RESET_PSE);
+
+	/* Reset broadcast TXS loss trigger */
+	dev->bcast_check = 0;
 
 	if (!mt76_poll_msec(dev, MT_MCU_DEBUG_RESET,
 			    MT_MCU_DEBUG_RESET_PSE_S,
@@ -1475,6 +1483,7 @@ static void mt7603_mac_watchdog_reset(struct mt7603_dev *dev)
 	}
 
 	if (dev->failed_pse_reset_attempts ||
+	    dev->cur_reset_cause == RESET_CAUSE_BCAST_TXS_TIMEOUT ||
 	    dev->cur_reset_cause == RESET_CAUSE_RX_PSE_BUSY)
 		mt7603_pse_reset(dev);
 
@@ -1900,6 +1909,10 @@ void mt7603_mac_work(struct work_struct *work)
 				  RESET_CAUSE_RX_PSE_BUSY,
 				  MT7603_WATCHDOG_TIMEOUT,
 				  mt7603_rx_pse_busy) ||
+	    mt7603_watchdog_check(dev, &dev->bcast_check,
+				  RESET_CAUSE_BCAST_TXS_TIMEOUT,
+				  MT7603_WATCHDOG_BCAST_TIMEOUT,
+				  NULL) ||
 	    mt7603_watchdog_check(dev, &dev->beacon_check,
 				  RESET_CAUSE_BEACON_STUCK,
 				  MT7603_WATCHDOG_TIMEOUT,
